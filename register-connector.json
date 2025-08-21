@@ -1,0 +1,23 @@
+{
+  "name": "postgres-connector",
+  "config": {
+    "connector.class": "io.debezium.connector.postgresql.PostgresConnector",
+    "database.hostname": "postgres",
+    "database.port": "5432",
+    "database.user": "user",
+    "database.password": "pass",
+    "database.dbname": "mydb",
+    "database.server.name": "mydb",
+    "table.include.list": "public.users,public.orders",
+    "plugin.name": "pgoutput",
+    "slot.name": "debezium",
+    "publication.name": "dbz_publication",
+    "key.converter": "org.apache.kafka.connect.json.JsonConverter",
+    "value.converter": "org.apache.kafka.connect.json.JsonConverter",
+    "key.converter.schemas.enable": "false",
+    "value.converter.schemas.enable": "false",
+    "topic.prefix": "mydb",
+    "database.history.kafka.bootstrap.servers": "kafka-0:9092,kafka-1:9092,kafka-2:9092",
+    "database.history.kafka.topic": "schema-changes.mydb"
+  }
+}

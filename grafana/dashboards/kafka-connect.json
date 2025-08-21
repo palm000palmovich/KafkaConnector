@@ -1,0 +1,16 @@
+{
+  "title": "Kafka Connect Monitoring",
+  "panels": [
+    {
+      "title": "Connector Count",
+      "type": "stat",
+      "datasource": "Prometheus",
+      "targets": [
+        {
+          "expr": "kafka_connect_connector_count",
+          "refId": "A"
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,4 @@
+lowercaseOutputName: true
+rules:
+  - pattern: 'kafka.connect<type=(.+), name=(.+)><>Value'
+    name: kafka_connect_$1_$2

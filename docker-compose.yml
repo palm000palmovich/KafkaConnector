@@ -1,0 +1,190 @@
+x-common-env: &common-env
+  KAFKA_ENABLE_KRAFT: "yes"
+  KAFKA_CFG_PROCESS_ROLES: "broker,controller"
+  ALLOW_PLAINTEXT_LISTENER: "yes"
+  KAFKA_CFG_CONTROLLER_LISTENER_NAMES: "CONTROLLER"
+  KAFKA_KRAFT_CLUSTER_ID: "abcdefghijklmnopqrstuv"
+  KAFKA_CFG_LISTENER_SECURITY_PROTOCOL_MAP: "CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT"
+  KAFKA_CFG_LISTENERS: "PLAINTEXT://:9092,CONTROLLER://:9093"
+  KAFKA_CFG_CONTROLLER_QUORUM_VOTERS: "0@kafka-0:9093,1@kafka-1:9093,2@kafka-2:9093"
+
+services:
+  kafka-0:
+    image: bitnami/kafka:3.4
+    hostname: kafka-0
+    container_name: kafka-0
+    ports:
+      - "9094:9092"
+      - "8084:8080"
+    environment:
+      <<: *common-env
+      KAFKA_CFG_NODE_ID: "0"
+      KAFKA_CFG_ADVERTISED_LISTENERS: "PLAINTEXT://kafka-0:9092"
+    volumes:
+      - kafka0_data:/bitnami/kafka
+    restart: unless-stopped
+    networks:
+      - kafka-net
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8080/v1/metadata/brokers"]
+      interval: 15s
+      timeout: 10s
+      retries: 6
+      start_period: 60s
+
+  kafka-1:
+    image: bitnami/kafka:3.4
+    hostname: kafka-1
+    container_name: kafka-1
+    ports:
+      - "9095:9092"
+      - "8085:8080"
+    environment:
+      <<: *common-env
+      KAFKA_CFG_NODE_ID: "1"
+      KAFKA_CFG_ADVERTISED_LISTENERS: "PLAINTEXT://kafka-1:9092"
+    volumes:
+      - kafka1_data:/bitnami/kafka
+    restart: unless-stopped
+    networks:
+      - kafka-net
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8080/v1/metadata/brokers"]
+      interval: 15s
+      timeout: 10s
+      retries: 6
+      start_period: 40s
+
+  kafka-2:
+    image: bitnami/kafka:3.4
+    hostname: kafka-2
+    container_name: kafka-2
+    ports:
+      - "9096:9092"
+      - "8086:8080"
+    environment:
+      <<: *common-env
+      KAFKA_CFG_NODE_ID: "2"
+      KAFKA_CFG_ADVERTISED_LISTENERS: "PLAINTEXT://kafka-2:9092"
+    volumes:
+      - kafka2_data:/bitnami/kafka
+    restart: unless-stopped
+    networks:
+      - kafka-net
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8080/v1/metadata/brokers"]
+      interval: 15s
+      timeout: 10s
+      retries: 6
+      start_period: 40s
+
+  postgres:
+    image: postgres:15
+    container_name: postgres-db
+    environment:
+      POSTGRES_DB: mydb
+      POSTGRES_USER: user
+      POSTGRES_PASSWORD: pass
+    ports:
+      - "5433:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./init.sql:/docker-entrypoint-initdb.d/init.sql
+    networks:
+      - kafka-net
+    restart: unless-stopped
+
+  kafka-connect:
+    image: quay.io/debezium/connect:2.3
+    container_name: kafka-connect
+    ports:
+      - "8083:8083"
+    environment:
+      BOOTSTRAP_SERVERS: "kafka-0:9092,kafka-1:9092,kafka-2:9092"
+      GROUP_ID: connect-cluster
+      CONFIG_STORAGE_TOPIC: connect-configs
+      OFFSET_STORAGE_TOPIC: connect-offsets
+      STATUS_STORAGE_TOPIC: connect-status
+      KEY_CONVERTER: org.apache.kafka.connect.json.JsonConverter
+      VALUE_CONVERTER: org.apache.kafka.connect.json.JsonConverter
+      KEY_CONVERTER_SCHEMAS_ENABLE: "false"
+      VALUE_CONVERTER_SCHEMAS_ENABLE: "false"
+      PLUGIN_PATH: /kafka/connect
+      # Включаем JMX для Prometheus
+      KAFKA_JMX_OPTS: "-Dcom.sun.management.jmxremote -Dcom.sun.management.jmxremote.port=9999 -Dcom.sun.management.jmxremote.rmi.port=9999 -Dcom.sun.management.jmxremote.authenticate=false -Dcom.sun.management.jmxremote.ssl=false -Djava.rmi.server.hostname=kafka-connect"
+      KAFKA_OPTS: "-javaagent:/jmx-exporter/jmx_prometheus_javaagent-0.20.0.jar=8080:/jmx-exporter/config.yaml"
+    volumes:
+      - ./connect-plugins:/kafka/connect
+      - ./jmx-exporter:/jmx-exporter
+    depends_on:
+#      Delay
+      kafka-0:
+        condition: service_healthy
+      kafka-1:
+        condition: service_healthy
+      kafka-2:
+        condition: service_healthy
+      postgres:
+        condition: service_healthy
+    networks:
+      - kafka-net
+    restart: unless-stopped
+
+  prometheus:
+    image: prom/prometheus:latest
+    container_name: prometheus
+    ports:
+      - "9090:9090"
+    volumes:
+      - ./prometheus.yml:/etc/prometheus/prometheus.yml
+    depends_on:
+      - kafka-connect
+    networks:
+      - kafka-net
+    restart: unless-stopped
+
+  grafana:
+    image: grafana/grafana:latest
+    container_name: grafana
+    ports:
+      - "3000:3000"
+    environment:
+      GF_SECURITY_ADMIN_USER: admin
+      GF_SECURITY_ADMIN_PASSWORD: admin
+    volumes:
+      - grafana_data:/var/lib/grafana
+      - ./grafana/dashboards:/dashboards
+      - ./grafana/provisioning:/etc/grafana/provisioning
+    depends_on:
+      - prometheus
+    networks:
+      - kafka-net
+    restart: unless-stopped
+
+  kafka-ui:
+    image: provectuslabs/kafka-ui:v0.7.0
+    container_name: kafka-ui
+    ports:
+      - "8080:8080"
+    environment:
+      KAFKA_CLUSTERS_0_BOOTSTRAP_SERVERS: "kafka-0:9092,kafka-1:9092,kafka-2:9092"
+      KAFKA_CLUSTERS_0_NAME: "kraft_cluster"
+      KAFKA_CLUSTERS_0_KAFKA_CONNECT_0: "http://kafka-connect:8083"
+    depends_on:
+      - kafka-0
+      - kafka-1
+      - kafka-2
+    networks:
+      - kafka-net
+    restart: unless-stopped
+
+volumes:
+  kafka0_data:
+  kafka1_data:
+  kafka2_data:
+  postgres_data:
+  grafana_data:
+
+networks:
+  kafka-net:
+    driver: bridge
