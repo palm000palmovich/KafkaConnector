@@ -2,3 +2,8 @@ lowercaseOutputName: true
 rules:
   - pattern: 'kafka.connect<type=(.+), name=(.+)><>Value'
     name: kafka_connect_$1_$2
+  - pattern: 'kafka.connect<type=([^,]+), task=([^,]+), connector=([^,]+)><>([^,]+)'
+    name: kafka_connect_$1_$4
+    labels:
+      task: "$2"
+      connector: "$3"

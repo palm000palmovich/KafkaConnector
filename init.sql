@@ -1,4 +1,14 @@
 -- init.sql
+-- Принудительно устанавливаем wal_level = logical
+ALTER SYSTEM SET wal_level = logical;
+
+-- Перезагружаем конфигурацию (работает даже без перезагрузки сервера)
+SELECT pg_reload_conf();
+
+-- Ждем немного для применения настроек
+SELECT pg_sleep(2);
+
+-- init.sql
 CREATE TABLE users (
     id SERIAL PRIMARY KEY,
     name VARCHAR(100),

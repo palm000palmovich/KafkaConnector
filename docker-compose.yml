@@ -26,11 +26,11 @@ services:
     networks:
       - kafka-net
     healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:8080/v1/metadata/brokers"]
+      test: ["CMD-SHELL", "kafka-topics.sh --bootstrap-server localhost:9092 --list || exit 1"]
       interval: 15s
-      timeout: 10s
-      retries: 6
-      start_period: 60s
+      timeout: 20s
+      retries: 10
+      start_period: 90s
 
   kafka-1:
     image: bitnami/kafka:3.4
@@ -49,11 +49,11 @@ services:
     networks:
       - kafka-net
     healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:8080/v1/metadata/brokers"]
+      test: ["CMD-SHELL", "kafka-topics.sh --bootstrap-server localhost:9092 --list || exit 1"]
       interval: 15s
-      timeout: 10s
-      retries: 6
-      start_period: 40s
+      timeout: 20s
+      retries: 10
+      start_period: 90s
 
   kafka-2:
     image: bitnami/kafka:3.4
@@ -72,11 +72,11 @@ services:
     networks:
       - kafka-net
     healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:8080/v1/metadata/brokers"]
+      test: ["CMD-SHELL", "kafka-topics.sh --bootstrap-server localhost:9092 --list || exit 1"]
       interval: 15s
-      timeout: 10s
-      retries: 6
-      start_period: 40s
+      timeout: 20s
+      retries: 10
+      start_period: 90s
 
   postgres:
     image: postgres:15
@@ -92,6 +92,12 @@ services:
       - ./init.sql:/docker-entrypoint-initdb.d/init.sql
     networks:
       - kafka-net
+    healthcheck:
+      test: [ "CMD-SHELL", "pg_isready -U user -d mydb" ]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
     restart: unless-stopped
 
   kafka-connect:
@@ -99,6 +105,7 @@ services:
     container_name: kafka-connect
     ports:
       - "8083:8083"
+      - "9999:9999"
     environment:
       BOOTSTRAP_SERVERS: "kafka-0:9092,kafka-1:9092,kafka-2:9092"
       GROUP_ID: connect-cluster
@@ -110,9 +117,14 @@ services:
       KEY_CONVERTER_SCHEMAS_ENABLE: "false"
       VALUE_CONVERTER_SCHEMAS_ENABLE: "false"
       PLUGIN_PATH: /kafka/connect
+      #Стабильность
+      CONNECT_CONFIG_STORAGE_REPLICATION_FACTOR: "3"
+      CONNECT_OFFSET_STORAGE_REPLICATION_FACTOR: "3"
+      CONNECT_STATUS_STORAGE_REPLICATION_FACTOR: "3"
+      CONNECT_REST_ADVERTISED_HOST_NAME: "kafka-connect"
       # Включаем JMX для Prometheus
       KAFKA_JMX_OPTS: "-Dcom.sun.management.jmxremote -Dcom.sun.management.jmxremote.port=9999 -Dcom.sun.management.jmxremote.rmi.port=9999 -Dcom.sun.management.jmxremote.authenticate=false -Dcom.sun.management.jmxremote.ssl=false -Djava.rmi.server.hostname=kafka-connect"
-      KAFKA_OPTS: "-javaagent:/jmx-exporter/jmx_prometheus_javaagent-0.20.0.jar=8080:/jmx-exporter/config.yaml"
+      KAFKA_OPTS: "-javaagent:/jmx-exporter/jmx_prometheus_javaagent-0.20.0.jar=8080:/jmx-exporter/config.yml"
     volumes:
       - ./connect-plugins:/kafka/connect
       - ./jmx-exporter:/jmx-exporter
@@ -161,22 +173,31 @@ services:
       - kafka-net
     restart: unless-stopped
 
-  kafka-ui:
-    image: provectuslabs/kafka-ui:v0.7.0
-    container_name: kafka-ui
-    ports:
-      - "8080:8080"
+  kafka-consumer:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: kafka-consumer
     environment:
-      KAFKA_CLUSTERS_0_BOOTSTRAP_SERVERS: "kafka-0:9092,kafka-1:9092,kafka-2:9092"
-      KAFKA_CLUSTERS_0_NAME: "kraft_cluster"
-      KAFKA_CLUSTERS_0_KAFKA_CONNECT_0: "http://kafka-connect:8083"
+      KAFKA_BOOTSTRAP_SERVERS: "kafka-0:9092,kafka-1:9092,kafka-2:9092"
     depends_on:
-      - kafka-0
-      - kafka-1
-      - kafka-2
+      kafka-0:
+        condition: service_healthy
+      kafka-1:
+        condition: service_healthy
+      kafka-2:
+        condition: service_healthy
     networks:
       - kafka-net
-    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8080/health" ]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 40s
+    command: ["./wait-for-it.sh", "kafka-0:9092", "--", "java", "-jar", "app.jar"]
+    volumes:
+      - ./logs:/app/logs
 
 volumes:
   kafka0_data:
